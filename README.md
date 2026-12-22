@@ -34,7 +34,15 @@ The [local examples](skills/codex-oauth/references/local.md) use the ChatGPT ses
 
 ## Field test with ShellGPT
 
-I tried the skill on a local copy of [ShellGPT 1.5.1](https://github.com/TheR1D/shell_gpt/tree/a082bd5327ce0c4ef5a0284d9060e833be9444a6). The scanner found the [OpenAI client](https://github.com/TheR1D/shell_gpt/blob/a082bd5327ce0c4ef5a0284d9060e833be9444a6/sgpt/handlers/handler.py#L17-L33). It skipped the [first-run key prompt](https://github.com/TheR1D/shell_gpt/blob/a082bd5327ce0c4ef5a0284d9060e833be9444a6/sgpt/config.py#L65-L67) in `config.py`. Both needed changes before `sgpt` could start without a key.
+The first time I scanned [ShellGPT 1.5.1](https://github.com/TheR1D/shell_gpt/tree/a082bd5327ce0c4ef5a0284d9060e833be9444a6), I found the [OpenAI client](https://github.com/TheR1D/shell_gpt/blob/a082bd5327ce0c4ef5a0284d9060e833be9444a6/sgpt/handlers/handler.py#L17-L33) but missed the [first-run key prompt](https://github.com/TheR1D/shell_gpt/blob/a082bd5327ce0c4ef5a0284d9060e833be9444a6/sgpt/config.py#L65-L67). The scanner skipped `config.py`. I changed it to read configuration code and ran it again on the same unmodified checkout.
+
+```text
+sgpt/config.py:65  key-ref, key-check
+sgpt/config.py:66  key-prompt
+sgpt/config.py:67  key-ref
+```
+
+Line 65 checks for a key. Line 66 asks the user to enter one. A saved configuration can hide this prompt, so I tested with an empty home directory.
 
 I added an opt-in text mode using the skill’s [Python adapter](skills/codex-oauth/assets/codex_text.py). With no API key and the response cache disabled, I ran three live requests. The first was a simple calculation. In the next two, I gave ShellGPT a random parcel label and asked for it again from a new process using the same chat ID. It returned the exact label.
 
@@ -48,14 +56,9 @@ From the root of this repository, point the scanner at your app.
 python3 -I skills/codex-oauth/scripts/scan.py ../my-app
 ```
 
-For example, a search app might produce these matches.
+The scanner prints relative paths, line numbers and tags. It reads source files locally, including `config.py`, `settings.py` and `app.config.ts`. It skips hidden files, common credential files and private overrides such as `settings.local.py`. It never imports the app or prints source lines.
 
-```text
-search.py:14  embeddings
-search.py:28  chat
-```
-
-The scanner prints file names, line numbers and tags. It runs locally without executing the app or making network requests. It skips configuration files and can miss calls hidden behind wrappers or split across lines.
+Check each match before editing. A `key-ref` can be optional. A `key-check` marks a conditional or a required environment lookup. A `key-prompt` points to an input call. The scanner can miss custom wrappers and dynamically constructed key names.
 
 ## Tests
 

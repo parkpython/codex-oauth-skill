@@ -25,7 +25,7 @@ class ScanTests(unittest.TestCase):
 
     def run_scan(self, path=None):
         return subprocess.run(
-            [sys.executable, "-I", str(SCANNER), str(path or self.root)],
+            [sys.executable, "-I", "-B", str(SCANNER), str(path or self.root)],
             cwd=self.root, capture_output=True, encoding="utf-8", timeout=10,
         )
 
@@ -89,11 +89,91 @@ args.extend(["--output-last-message", path])
             "worker.py:3  codex-cli-flags",
         ])
 
+    def test_first_run_key_prompt_without_importing_config(self):
+        self.write("app/config.py", """open("config_was_run", "w").close()
+if not defaults.get("OPENAI_API_KEY") and not os.getenv("OPENAI_API_KEY"):
+    key = getpass(prompt="Please enter your OpenAI API key: ")
+defaults["OPENAI_API_KEY"] = "synthetic-value-do-not-print"
+""")
+        self.assertEqual(self.scan(), [
+            "app/config.py:2  key-ref, key-check",
+            "app/config.py:3  key-prompt",
+            "app/config.py:4  key-ref",
+        ])
+        self.assertFalse((self.root / "config_was_run").exists())
+
+    def test_multiline_key_prompt_uses_call_line(self):
+        self.write("settings.py", """from getpass import getpass
+password = getpass("Database password: ")
+key = getpass(
+    prompt="OpenAI API key: "
+)
+""")
+        self.assertEqual(self.scan(), ["settings.py:3  key-prompt"])
+
+    def test_config_source_files_and_directories(self):
+        self.write("app.config.ts", 'if (!process.env.OPENAI_API_KEY) throw Error("missing")')
+        self.write("config/providers/openai.py", 'key = os.getenv("OPENAI_API_KEY")')
+        self.write("settings/client.js", 'const key = process.env.OPENAI_API_KEY')
+        self.assertEqual(self.scan(), [
+            "app.config.ts:1  key-ref, key-check",
+            "config/providers/openai.py:1  key-ref",
+            "settings/client.js:1  key-ref",
+        ])
+
+    def test_prompt_identified_by_destination_or_fallback(self):
+        self.write("config/api_key.py", """api_key = getpass("Enter key")
+client.api_key: str = typer.prompt("Enter key")
+key = os.getenv("OPENAI_API_KEY") or input("Value: ")
+password = getpass("Database password")
+""")
+        self.assertEqual(self.scan(), [
+            "config/api_key.py:1  key-prompt",
+            "config/api_key.py:2  key-prompt",
+            "config/api_key.py:3  key-ref, key-prompt",
+        ])
+
+    def test_optional_read_required_lookup_and_multiline_guard(self):
+        self.write("configuration/local/providers.py", """k = os.getenv("OPENAI_API_KEY")
+required = os.environ["OPENAI_API_KEY"]
+if (
+    not os.getenv("LLM_API_KEY")
+):
+    raise ValueError("missing")
+if debug: log_name("OPENAI_API_KEY")
+""")
+        self.assertEqual(self.scan(), [
+            "configuration/local/providers.py:1  key-ref",
+            "configuration/local/providers.py:2  key-ref, key-check",
+            "configuration/local/providers.py:3  key-check",
+            "configuration/local/providers.py:4  key-ref",
+            "configuration/local/providers.py:7  key-ref",
+        ])
+
+    def test_fallback_for_unparseable_config_does_not_log_source(self):
+        self.write("config.py", """if not os.getenv("OPENAI_API_KEY"):
+    key = input("API key: ")
+bad = (synthetic_private_value
+""")
+        self.assertEqual(self.scan(), [
+            "config.py:1  key-ref, key-check",
+            "config.py:2  key-prompt",
+        ])
+
+    def test_skip_private_settings_and_data(self):
+        for name in (
+            ".env", ".env.local", "env.local.ts", "env/lib/app.py", "config/.env.py",
+            "config/keys.json", "config/private.py", "settings.local.py",
+            "config/secrets.py", "secrets/keys.py", "config/credentials.py",
+            "credentials/keys.py", "logs/config.py",
+        ):
+            self.write(name, 'OPENAI_API_KEY = "synthetic-value-do-not-print"')
+        self.assertEqual(self.scan(), [])
+
     def test_no_imports_or_unrelated_files(self):
         for name in (
-            ".env", ".hidden.py", ".git/hooks/task.py", "node_modules/api/index.js",
-            "vendor/client.go", "app/dist/bundle.js", "env.local.ts", "app.config.js",
-            "env/lib/app.py", "credentials.py", "settings.py", "client.min.js", "README.md", "client.json",
+            ".hidden.py", ".git/hooks/task.py", "node_modules/api/index.js",
+            "vendor/client.go", "app/dist/bundle.js", "client.min.js", "README.md", "client.json",
         ):
             self.write(name, "codex exec")
         self.write("large.js", "codex exec" + " " * (512 * 1024))
