@@ -1,56 +1,65 @@
 # codex-oauth
 
-책 검색기를 만들 때 답변 생성은 Codex에 맡겼다. 그래도 질문을 입력하면 OpenAI API 키가 필요했다. 검색할 때 질문을 벡터로 바꾸는 코드가 따로 있었기 때문이다.
+This Codex skill helps you change an app so it can use your local Codex login for text generation. Open the app’s repository in Codex and tell it which feature you want to change.
 
-이런 작업을 몇 번 하면서 매번 확인하던 부분을 Codex 스킬로 묶었다. 쓰고 싶은 앱의 저장소를 열고 어느 기능을 내 Codex 로그인으로 돌릴지 알려주면 된다.
+I built a book search tool that used Codex to answer questions. When I removed the OpenAI API key, search stopped working. The app still called the embeddings API to turn each question into a vector. That’s why the skill traces each feature separately.
 
-## 설치
+## Install
 
-Codex에 다음 문장을 입력한다.
-
-```text
-$skill-installer https://github.com/parkpython/codex-oauth-skill/tree/main/skills/codex-oauth 설치해줘
-```
-
-직접 설치하려면 이 저장소의 [skills/codex-oauth](skills/codex-oauth) 폴더를 통째로 `~/.agents/skills/` 아래에 복사한다. 목록에 안 보이면 Codex를 다시 시작한다.
-
-## 사용 예
-
-수정 전에 키가 어디서 필요한지 확인할 때
+Paste this into Codex.
 
 ```text
-$codex-oauth 이 앱에서 API 키를 빼면 어디서 막혀? 코드 수정은 하지 마.
+$skill-installer Install https://github.com/parkpython/codex-oauth-skill/tree/main/skills/codex-oauth
 ```
 
-내 컴퓨터에서 실행하는 앱에 붙일 때
+You can also copy the [codex-oauth folder](skills/codex-oauth) into `~/.agents/skills/`. If it doesn’t appear in the skill list, restart Codex.
+
+## Use it in your project
+
+To check where the key is still needed, ask Codex in the app’s repository.
 
 ```text
-$codex-oauth 댓글 분류를 내 Codex 로그인으로 돌리게 해줘.
-기존 JSON 형식은 유지하고, 응답이 끊기면 DB에 저장하지 마.
+$codex-oauth What would break if I removed OPENAI_API_KEY?
+Show me the relevant files without editing them.
 ```
 
-[로컬 예제](skills/codex-oauth/references/local.md)는 `codex login`으로 ChatGPT에 로그인한 상태에서 쓴다. 입력은 모델 서비스로 전송되고 계정의 사용 한도가 적용된다. 웹 서비스에 내 로그인을 공유하는 용도로 쓰면 안 된다. 사용자가 각자 로그인하는 앱은 [별도의 인증 절차](skills/codex-oauth/references/app-login.md)가 있다.
+To change one feature, describe what the app should keep doing.
 
-## 코드만 살펴보기
+```text
+$codex-oauth Use my Codex login to classify comments. Keep the existing JSON format.
+If the connection drops halfway through a response, don’t write it to the database.
+```
 
-저장소 루트에서 실행한다. 대상 앱을 실행하거나 네트워크에 연결하지 않는다.
+The [local examples](skills/codex-oauth/references/local.md) use the ChatGPT session you set up with `codex login`. Prompts go to the model service and count toward your account’s usage limits. Keep your personal session off shared servers. Apps where users sign in individually need a [separate login flow](skills/codex-oauth/references/app-login.md). Both guides are in Korean.
+
+## Field test with ShellGPT
+
+I tried the skill on a local copy of [ShellGPT 1.5.1](https://github.com/TheR1D/shell_gpt/tree/a082bd5327ce0c4ef5a0284d9060e833be9444a6). The scanner found the [OpenAI client](https://github.com/TheR1D/shell_gpt/blob/a082bd5327ce0c4ef5a0284d9060e833be9444a6/sgpt/handlers/handler.py#L17-L33). It skipped the [first-run key prompt](https://github.com/TheR1D/shell_gpt/blob/a082bd5327ce0c4ef5a0284d9060e833be9444a6/sgpt/config.py#L65-L67) in `config.py`. Both needed changes before `sgpt` could start without a key.
+
+I added an opt-in text mode using the skill’s [Python adapter](skills/codex-oauth/assets/codex_text.py). With no API key and the response cache disabled, I ran three live requests. The first was a simple calculation. In the next two, I gave ShellGPT a random parcel label and asked for it again from a new process using the same chat ID. It returned the exact label.
+
+This change was local to the test copy. Installing the skill alone won’t change ShellGPT. I didn’t test shell execution or function calls through Codex.
+
+## Run the scanner separately
+
+From the root of this repository, point the scanner at your app.
 
 ```sh
 python3 -I skills/codex-oauth/scripts/scan.py ../my-app
 ```
 
-예를 들어 아래 결과라면 답변 생성과 임베딩을 따로 살펴봐야 한다.
+For example, a search app might produce these matches.
 
 ```text
 search.py:14  embeddings
 search.py:28  chat
 ```
 
-줄 단위로 찾기 때문에 다른 이름으로 감싼 함수나 설정 파일에만 있는 호출을 놓칠 수 있다.
+The scanner prints file names, line numbers and tags. It runs locally without executing the app or making network requests. It skips configuration files and can miss calls hidden behind wrappers or split across lines.
 
-## 테스트
+## Tests
 
-Python 3.10 이상과 Node.js 20 이상에서 별도 패키지 없이 실행할 수 있다. 테스트는 가짜 응답을 쓴다.
+The offline tests use simulated responses. They require Python 3.10+ and Node.js 20+ with no extra packages.
 
 ```sh
 python3 -m unittest discover -s tests
